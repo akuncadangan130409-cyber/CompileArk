@@ -1,0 +1,66 @@
+name: Build and Publish Arkari (llvm-23.x)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Arkari (llvm-23.x)
+        uses: actions/checkout@v4
+        with:
+          repository: komimoe/Arkari
+          ref: llvm-23.x
+          fetch-depth: 1
+          path: Arkari
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake clang lld ccache zstd
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: arkari-ccache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            arkari-ccache-${{ runner.os }}-
+
+      - name: Configure & Build Arkari
+        working-directory: ./Arkari
+        run: |
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$GITHUB_WORKSPACE/arkari-dist \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_USE_LINKER=lld \
+            -DLLVM_CCACHE_BUILD=ON \
+            -DLLVM_ENABLE_PROJECTS="clang" \
+            -DLLVM_TARGETS_TO_BUILD="X86;AArch64;ARM" \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=OFF
+
+          ninja -C build install-clang install-clang-resource-headers
+
+      - name: Pack Arkari Toolchain
+        run: |
+          tar -I 'zstd -T0 -19' -cf arkari-llvm23-linux-x64.tar.zst -C arkari-dist .
+
+      - name: Upload to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: arkari-llvm23
+          name: Arkari LLVM 23.x Prebuilt
+          files: arkari-llvm23-linux-x64.tar.zst
+          prerelease: false
